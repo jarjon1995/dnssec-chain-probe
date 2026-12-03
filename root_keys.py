@@ -25,7 +25,8 @@ def keytag(rdata: bytes) -> int:
     ONCE; folding it twice under a 32-bit mask is the classic error and shifts
     every tag by ~66."""
     ac = 0
-    hi = False
+    # rdata is read as big-endian 16-bit words: the first byte is the HIGH byte.
+    hi = True
     for byte in rdata:
         ac += (byte << 8) if hi else byte
         hi = not hi
