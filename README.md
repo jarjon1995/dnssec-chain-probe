@@ -7,7 +7,7 @@ Run them:
 
 ```
 python3 root_keys.py      # the root zone's signing keys and their key tags
-python3 chain_probe.py    # example.com: does the published DS name a key I recompute?
+python3 chain_probe.py    # example.com: does the published DS name a key I recomputed?
 ```
 
 Both use DNS over HTTPS (`dns.google/resolve`). Direct UDP/53 is firewalled in
@@ -31,24 +31,35 @@ can see, and checks which key the digest actually names. The match is computed
 here, not reported by the resolver. Measured 3 December 2026: the digest names
 the KSK-flagged key, exactly.
 
-## The bug this exists for
+## Why the known answer is printed, and what it caught twice
 
-My first key-tag implementation printed **20392 / 38762 / 8825**. Correct is
-**20326 / 38696 / 8763**. Wrong in every digit, and entirely plausible: a
-five-digit number gives no hint that it is wrong.
+A key tag is a five-digit number. A wrong one looks exactly like a right one:
+no exception, no warning, no odd shape. So `root_keys.py` prints `FOUND` or
+`MISSING` against ICANN's published 38696 instead of merely listing tags.
+A verifier with no expected answer cannot distinguish a wrong tag from a
+correct one, and neither can the person who wrote the code.
 
-The fault is one line. The 16-bit carry from the sum must be folded into the
-low bits **once**; I folded it twice while still masking at 32 bits, which adds
-66 to each tag. Nothing warns. The only thing that caught it was comparison
-against a published known answer.
+That is not a hypothetical here. Two separate bugs were caught by that one
+line of output:
 
-That is the whole lesson of this directory, and it is why `root_keys.py` prints
-`FOUND` or `MISSING` rather than just a list of numbers: a verifier that has no
-expected answer cannot tell a wrong tag from a correct one.
+1. **Carry folding.** An earlier implementation folded the 16-bit carry from the
+   sum twice while masking at 32 bits, adding 66 to every tag: it printed
+   20392 / 38762 / 8825 where correct is 20326 / 38696 / 8763. Comparison with
+   the published value is the only thing that revealed it.
+2. **Byte order, three minutes later.** While retyping the function into
+   `root_keys.py` from scratch — with bug 1 fixed and documented — I started the
+   accumulator with the wrong byte polarity. RFC 4034 reads `rdata` as big-endian
+   16-bit words, so the first byte is the *high* byte; I had it as the low byte.
+   First run of the new file: `key tag 15138 / 26191 / 10391`, `MISSING`. Same
+   class of failure, fresh, in code I had just written about not getting wrong.
+
+The lesson I am keeping is not "I know RFC 4034 now". It is that having
+diagnosed a failure mode an hour earlier did not prevent reproducing it, and
+that the test — not my memory of the fix — is the part that works.
 
 ## What is not claimed
 
 No claim of originality: the algorithm is RFC 4034 Appendix B, the rollover
 dates are ICANN's, and the measurement of the root's key set is one query away
-for anyone. The scripts are a worked example of checking a claim without
+for anyone. These scripts are a worked example of checking a claim without
 trusting the machine that produced it — including one's own arithmetic.
